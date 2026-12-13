@@ -1,5 +1,5 @@
 <template>
-  <div class="excel-viewer">
+  <div ref="rootRef" class="excel-viewer">
     <div v-if="sheets.length > 1" class="excel-tabs" role="tablist">
       <button
         v-for="(sheet, i) in sheets"
@@ -15,22 +15,22 @@
       </button>
     </div>
     <p v-if="error" class="excel-viewer-error">{{ error }}</p>
-    <template v-else-if="grid">
+    <template v-else-if="view">
       <table class="excel-table">
         <colgroup>
           <col class="excel-gutter-col" />
-          <col v-for="(w, i) in grid.colWidths" :key="i" :style="{ width: w + 'px' }" />
+          <col v-for="(w, i) in view.colWidths" :key="i" :style="{ width: w + 'px' }" />
         </colgroup>
         <thead>
           <tr>
             <th class="excel-gutter excel-gutter-head"></th>
-            <th v-for="(l, i) in grid.colLetters" :key="i" class="excel-gutter excel-colhead">
+            <th v-for="(l, i) in view.colLetters" :key="i" class="excel-gutter excel-colhead">
               {{ l }}
             </th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in grid.rows" :key="row.number">
+          <tr v-for="row in view.rows" :key="row.number">
             <th class="excel-gutter excel-rowhead">{{ row.number }}</th>
             <template v-for="cell in row.cells" :key="cell.key">
               <td
@@ -45,7 +45,7 @@
           </tr>
         </tbody>
       </table>
-      <p v-if="grid.truncated" class="excel-viewer-note">
+      <p v-if="view.truncated" class="excel-viewer-note">
         {{ $gettext('Die Tabelle ist sehr gross und wurde gekuerzt dargestellt.') }}
       </p>
     </template>
@@ -54,7 +54,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useGettext } from 'vue3-gettext'
 import ExcelJS from 'exceljs'
 
@@ -101,6 +101,57 @@ const grid = computed<Grid | null>(() => {
   return buildGrid(ws)
 })
 
+// --- Empty-Grid: Der Scroll-Container wird per ResizeObserver gemessen,
+// damit unter- und hinter den Datenschorten ein leeres Excel-Raster steht
+// (weisse Zellen mit Gitterlinien) statt des dunklen App-Hintergrunds.
+const rootRef = ref<HTMLElement | null>(null)
+const viewport = ref({ w: 0, h: 0 })
+let ro: ResizeObserver | null = null
+
+function measureViewport() {
+  const scroller = rootRef.value?.parentElement
+  if (scroller) viewport.value = { w: scroller.clientWidth, h: scroller.clientHeight }
+}
+
+const DEFAULT_ROW_H = 25
+const DEFAULT_COL_W = 64
+const GUTTER_W = 42
+
+const view = computed<Grid | null>(() => {
+  const g = grid.value
+  if (!g) return null
+  const { w, h } = viewport.value
+  if (!w || !h) return g
+  // Spalten fuellen bis zur Viewport-Breite
+  const usedW = g.colWidths.reduce((a, b) => a + b, 0)
+  const fillCols = Math.max(0, Math.ceil((w - GUTTER_W - usedW) / DEFAULT_COL_W))
+  const colWidths = [...g.colWidths]
+  const colLetters = [...g.colLetters]
+  for (let i = 0; i < fillCols; i++) {
+    colWidths.push(DEFAULT_COL_W)
+    colLetters.push(colLetter(colLetters.length + 1))
+  }
+  // Zeilen fuellen bis zur Viewport-Hoehe (+1 Puffer gegen Rundung)
+  const fillRows = Math.max(0, Math.ceil(h / DEFAULT_ROW_H) + 1 - g.rows.length)
+  const rows = [...g.rows]
+  let lastNum = g.rows.length ? g.rows[g.rows.length - 1].number : 0
+  for (let i = 0; i < fillRows; i++) {
+    lastNum++
+    rows.push({
+      number: lastNum,
+      cells: colWidths.map((_, c) => ({
+        key: `fill-${lastNum}-${c}`,
+        text: '',
+        style: {},
+        colspan: 1,
+        rowspan: 1,
+        skip: false
+      }))
+    })
+  }
+  return { rows, colWidths, colLetters, truncated: g.truncated }
+})
+
 async function parse() {
   const token = ++parseToken
   error.value = null
@@ -118,7 +169,19 @@ async function parse() {
   }
 }
 
-onMounted(parse)
+onMounted(() => {
+  parse()
+  measureViewport()
+  const scroller = rootRef.value?.parentElement
+  if (scroller && typeof ResizeObserver !== 'undefined') {
+    ro = new ResizeObserver(measureViewport)
+    ro.observe(scroller)
+  }
+})
+onBeforeUnmount(() => {
+  ro?.disconnect()
+  ro = null
+})
 watch(
   () => props.content,
   parse

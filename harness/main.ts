@@ -10,7 +10,8 @@ const gettext = createGettext({
 
 const content = ref<ArrayBuffer | null>(null)
 
-fetch('/test-excel.xlsx')
+const params = new URLSearchParams(location.search)
+fetch('/' + (params.get('file') || 'test-excel.xlsx'))
   .then((r) => r.arrayBuffer())
   .then((ab) => {
     content.value = ab
@@ -19,7 +20,7 @@ fetch('/test-excel.xlsx')
 const app = createApp({
   setup() {
     return () =>
-      h('div', { class: 'excel-viewer-app relative flex min-h-0 flex-1' }, [
+      h('div', { class: 'excel-viewer-app flex size-full flex-col' }, [
         h('div', { class: 'relative min-w-0 flex-1' }, [
           h('div', { class: 'excel-viewer-container absolute inset-0 overflow-auto' }, [
             content.value ? h(ExcelViewer, { content: content.value }) : h('p', 'Lade Datei...')
