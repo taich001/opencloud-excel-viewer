@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Excel Viewer Harness</title>
+    <style>
+      html, body { margin: 0; height: 100%; }
+      /* Host-Simulation: App-Container wie in OpenCloud (pdf-viewer-Muster) */
+      #host { height: 100vh; display: flex; flex-direction: column; }
+      #host > .relative.flex { position: relative; display: flex; min-height: 0; flex: 1; }
+      #host > .relative.flex > .min-w-0 { position: relative; min-width: 0; flex: 1; }
+      #mount { position: absolute; inset: 0; overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <div id="host">
+      <div class="relative flex">
+        <div class="min-w-0">
+          <div id="mount"></div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
